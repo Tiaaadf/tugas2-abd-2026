@@ -1,145 +1,282 @@
+import datetime as dt
+
 import duckdb
-import polars as pl
 import plotly.express as px
 import plotly.graph_objects as go
+import polars as pl
 import streamlit as st
 
-# Konfigurasi Halaman Streamlit
+from src import queries
+
 st.set_page_config(
-    page_title="Big Data Analytics Dashboard",
+    page_title="Pasar Kerja Global",
     page_icon="📊",
     layout="wide",
-    initial_sidebar_state="expanded"
+    initial_sidebar_state="expanded",
 )
 
-st.title("📊 Dashboard Analitik Big Data Indonesia")
-st.markdown("Produk Data Interaktif — Tugas 2 Kuliah Analisis Big Data")
 
-# --- Caching Data Pipeline dengan DuckDB ---
-@st.cache_data
-def load_and_aggregate_data():
-    con = duckdb.connect()
+# ---------------------------------------------------------------------------
+# Data layer: koneksi dibuat per fungsi, hasil agregasi di-cache.
+# `filters` berisi list/tuple/str biasa sehingga bisa di-hash oleh st.cache_data.
+# ---------------------------------------------------------------------------
+def _con() -> duckdb.DuckDBPyConnection:
+    return duckdb.connect()
 
-    # Query contoh menggunakan DuckDB in-memory / Parquet reader
-    # Mahasiswa mengganti path ini dengan dataset tim masing-masing
-    sql_query = """
-        SELECT
-            'Wilayah ' || (range % 5 + 1) AS wilayah,
-            range AS id,
-            DATE '2026-01-01' + INTERVAL (range % 365) DAYS AS tanggal,
-            ROUND(20.0 + (range % 15) * 1.1 + (range % 3), 2) AS nilai_metrik,
-            CASE WHEN range % 7 = 0 THEN 'Kategori A'
-                 WHEN range % 7 IN (1, 2) THEN 'Kategori B'
-                 ELSE 'Kategori C' END AS kategori
-        FROM range(50000);
-    """
-    try:
-        df_hasil = con.sql(sql_query).pl()
-    except (AttributeError, Exception):
-        df_hasil = pl.from_arrow(con.execute(sql_query).arrow())
-    return df_hasil
 
-df = load_and_aggregate_data()
+@st.cache_data(show_spinner="Memuat opsi filter...")
+def get_opsi() -> dict:
+    return queries.query_opsi_filter(_con())
 
-# --- Sidebar Filters ---
+
+@st.cache_data(show_spinner="Menghitung ringkasan...")
+def get_ringkasan(f: dict) -> pl.DataFrame:
+    return queries.query_ringkasan_lowongan(_con(), f)
+
+
+@st.cache_data(show_spinner=False)
+def get_tren(f: dict) -> pl.DataFrame:
+    return queries.query_tren_lowongan(_con(), f)
+
+
+@st.cache_data(show_spinner=False)
+def get_job_type(f: dict) -> pl.DataFrame:
+    return queries.query_distribusi_job_type(_con(), f)
+
+
+@st.cache_data(show_spinner=False)
+def get_job_level(f: dict) -> pl.DataFrame:
+    return queries.query_distribusi_job_level(_con(), f)
+
+
+@st.cache_data(show_spinner=False)
+def get_negara(n: int, f: dict) -> pl.DataFrame:
+    return queries.query_distribusi_lokasi(_con(), n, f)
+
+
+@st.cache_data(show_spinner=False)
+def get_kota(n: int, f: dict) -> pl.DataFrame:
+    return queries.query_distribusi_kota(_con(), n, f)
+
+
+@st.cache_data(show_spinner=False)
+def get_perusahaan(n: int, f: dict) -> pl.DataFrame:
+    return queries.query_top_perusahaan(_con(), n, f)
+
+
+@st.cache_data(show_spinner="Menghitung skill...")
+def get_skills(n: int, f: dict) -> pl.DataFrame:
+    return queries.query_top_skills(_con(), n, f)
+
+
+@st.cache_data(show_spinner=False)
+def get_detail(limit: int, f: dict) -> pl.DataFrame:
+    return queries.query_detail_lowongan(_con(), limit, f)
+
+
+# ---------------------------------------------------------------------------
+# Sidebar
+# ---------------------------------------------------------------------------
+try:
+    opsi = get_opsi()
+except FileNotFoundError as e:
+    st.error(f"{e}\n\nIkuti petunjuk di `data/README.md` dan jalankan pipeline konversi ke Parquet.")
+    st.stop()
+
 st.sidebar.header("🔍 Filter Analisis")
 
-daftar_wilayah = sorted(df["wilayah"].unique().to_list())
-wilayah_terpilih = st.sidebar.multiselect(
-    "Pilih Wilayah:",
-    options=daftar_wilayah,
-    default=daftar_wilayah[:3]
+negara_sel = st.sidebar.multiselect("Negara", opsi["negara"], placeholder="Semua negara")
+type_sel = st.sidebar.multiselect("Tipe kerja", opsi["job_type"], placeholder="Semua tipe")
+level_sel = st.sidebar.multiselect("Level jabatan", opsi["job_level"], placeholder="Semua level")
+
+tgl_min, tgl_max = opsi["tgl_min"], opsi["tgl_max"]
+rentang = st.sidebar.date_input(
+    "Rentang tanggal (first_seen)",
+    value=(tgl_min, tgl_max),
+    min_value=tgl_min,
+    max_value=tgl_max,
+)
+keyword = st.sidebar.text_input("Kata kunci posisi / skill", placeholder="mis. python, nurse")
+
+st.sidebar.divider()
+st.sidebar.subheader("Tampilan")
+top_n = st.sidebar.slider("Jumlah item Top-N", 5, 30, 15)
+ma_window = st.sidebar.slider("Window moving average (hari)", 2, 14, 7)
+
+filters: dict = {
+    "negara": negara_sel,
+    "job_type": type_sel,
+    "job_level": level_sel,
+    "keyword": keyword.strip(),
+}
+if isinstance(rentang, (tuple, list)) and len(rentang) == 2:
+    filters["tanggal"] = (rentang[0], rentang[1])
+
+# ---------------------------------------------------------------------------
+# Header + KPI
+# ---------------------------------------------------------------------------
+st.title("📊 Dashboard Analitik Pasar Kerja Global")
+st.caption("Tim Powerpuff · 1,3 juta lowongan LinkedIn (Januari 2024) · DuckDB + Polars + Streamlit")
+
+ringkasan = get_ringkasan(filters)
+total = int(ringkasan["total_lowongan"][0])
+
+if total == 0:
+    st.warning("Tidak ada lowongan yang cocok dengan kombinasi filter ini. Longgarkan filter di sidebar.")
+    st.stop()
+
+job_type_df = get_job_type(filters)
+remote_hybrid = job_type_df.filter(pl.col("job_type").is_in(["Remote", "Hybrid"]))["persentase"].sum()
+
+skill_top1 = get_skills(1, filters)
+top_skill = skill_top1["skill"][0] if skill_top1.height else "-"
+
+k1, k2, k3, k4 = st.columns(4)
+k1.metric("Total Lowongan Terfilter", f"{total:,}")
+k2.metric("Perusahaan Unik", f"{int(ringkasan['total_perusahaan'][0]):,}")
+k3.metric(
+    "Remote + Hybrid",
+    f"{remote_hybrid:.1f}%",
+    help="Dihitung dari lowongan yang job_type-nya diketahui",
+)
+k4.metric("Skill Paling Dicari", top_skill)
+
+# ---------------------------------------------------------------------------
+# Tabs
+# ---------------------------------------------------------------------------
+tab1, tab2, tab3, tab4 = st.tabs(
+    ["📈 Tren Temporal", "🧠 Skill & Jabatan", "🌍 Wilayah & Perusahaan", "📋 Tabel Data"]
 )
 
-daftar_kategori = sorted(df["kategori"].unique().to_list())
-kategori_terpilih = st.sidebar.multiselect(
-    "Pilih Kategori:",
-    options=daftar_kategori,
-    default=daftar_kategori
-)
-
-# Filter Dataframe menggunakan Polars
-df_terfilter = df.filter(
-    (pl.col("wilayah").is_in(wilayah_terpilih)) &
-    (pl.col("kategori").is_in(kategori_terpilih))
-)
-
-# --- KPI Metric Cards ---
-col1, col2, col3, col4 = st.columns(4)
-
-total_baris = df_terfilter.shape[0]
-rata_metrik = df_terfilter["nilai_metrik"].mean() if total_baris > 0 else 0.0
-maks_metrik = df_terfilter["nilai_metrik"].max() if total_baris > 0 else 0.0
-jumlah_wilayah = len(wilayah_terpilih)
-
-col1.metric("Total Data Terfilter", f"{total_baris:,}")
-col2.metric("Rata-rata Metrik", f"{rata_metrik:.2f}")
-col3.metric("Nilai Maksimum", f"{maks_metrik:.2f}")
-col4.metric("Wilayah Aktif", f"{jumlah_wilayah}")
-
-# --- Tab Layout ---
-tab1, tab2, tab3 = st.tabs(["📈 Analisis Temporal", "📊 Distribusi & Komposisi", "📋 Tabel Data"])
-
+# --- Tab 1: tren harian + moving average + anomali ---
 with tab1:
-    st.subheader("Tren Waktu dan Rata-rata Bergerak")
-    if total_baris > 0:
-        # Agregasi Polars per tanggal
-        df_tren = (
-            df_terfilter
-            .group_by("tanggal")
-            .agg(
-                [
-                    pl.col("nilai_metrik").mean().round(2).alias("rata_nilai"),
-                    pl.len().alias("volume")
-                ]
-            )
-            .sort("tanggal")
-            .with_columns(
-                pl.col("rata_nilai").rolling_mean(window_size=7).round(2).alias("ma_7d")
-            )
-            .to_pandas()
-        )
+    st.subheader("Tren Lowongan Harian")
+    tren = get_tren(filters)
 
-        fig_tren = go.Figure()
-        fig_tren.add_trace(
-            go.Scatter(
-                x=df_tren["tanggal"],
-                y=df_tren["rata_nilai"],
-                mode="lines",
-                name="Nilai Harian",
-                line=dict(color="#93c5fd", width=1)
-            )
-        )
-        fig_tren.add_trace(
-            go.Scatter(
-                x=df_tren["tanggal"],
-                y=df_tren["ma_7d"],
-                mode="lines",
-                name="Tren 7 Hari (MA)",
-                line=dict(color="#1d4ed8", width=2.5)
-            )
-        )
-        fig_tren.update_layout(
+    if tren.height == 0:
+        st.warning("Tidak ada data tren untuk filter ini.")
+    elif tren.height < ma_window:
+        st.warning("Rentang tanggal terlalu pendek untuk window moving average ini.")
+    else:
+        t = queries.hitung_moving_average_polars(tren, "total_lowongan", ma_window)
+        t = queries.deteksi_anomali_iqr_polars(t, "total_lowongan")
+        pdf = t.to_pandas()
+
+        fig = go.Figure()
+        fig.add_trace(go.Scatter(
+            x=pdf["periode"], y=pdf["total_lowongan"], mode="lines",
+            name="Harian", line=dict(color="#93c5fd", width=1),
+        ))
+        fig.add_trace(go.Scatter(
+            x=pdf["periode"], y=pdf[f"ma_{ma_window}"], mode="lines",
+            name=f"MA-{ma_window}", line=dict(color="#1d4ed8", width=2.5),
+        ))
+        out = pdf[pdf["is_outlier"]]
+        fig.add_trace(go.Scatter(
+            x=out["periode"], y=out["total_lowongan"], mode="markers",
+            name="Anomali (IQR)", marker=dict(color="red", size=10),
+        ))
+        fig.update_layout(
             template="plotly_white",
             hovermode="x unified",
-            xaxis=dict(rangeslider=dict(visible=True))
+            xaxis=dict(title="Tanggal", rangeslider=dict(visible=True)),
+            yaxis_title="Jumlah lowongan",
         )
-        st.plotly_chart(fig_tren, use_container_width=True)
-    else:
-        st.warning("Tidak ada data yang cocok dengan kombinasi filter terpilih.")
+        st.plotly_chart(fig, width="stretch")
+        st.caption(f"{int(t['is_outlier'].sum())} hari terdeteksi sebagai pencilan (metode IQR).")
 
+# --- Tab 2: skill, job_type, job_level ---
 with tab2:
-    st.subheader("Distribusi Nilai Berdasarkan Kategori")
-    if total_baris > 0:
-        fig_box = px.box(
-            df_terfilter.to_pandas(),
-            x="kategori",
-            y="nilai_metrik",
-            color="wilayah",
-            template="plotly_white"
-        )
-        st.plotly_chart(fig_box, use_container_width=True)
+    c1, c2 = st.columns([3, 2])
 
+    with c1:
+        sk = get_skills(top_n, filters)
+        if sk.height:
+            st.plotly_chart(
+                px.bar(
+                    sk.sort("total_lowongan").to_pandas(),
+                    x="total_lowongan", y="skill", orientation="h",
+                    title=f"Top {top_n} Skill Paling Dibutuhkan",
+                    template="plotly_white",
+                ),
+                width="stretch",
+            )
+        else:
+            st.warning("Tidak ada data skill untuk filter ini.")
+
+    with c2:
+        if job_type_df.height:
+            st.plotly_chart(
+                px.pie(
+                    job_type_df.to_pandas(), names="job_type", values="total_lowongan",
+                    hole=0.45, title="Distribusi Tipe Kerja", template="plotly_white",
+                ),
+                width="stretch",
+            )
+
+    lvl = get_job_level(filters)
+    if lvl.height:
+        st.plotly_chart(
+            px.bar(
+                lvl.to_pandas(), x="job_level", y="total_lowongan",
+                text="persentase", title="Distribusi Level Jabatan",
+                template="plotly_white",
+            ).update_traces(texttemplate="%{text}%"),
+            width="stretch",
+        )
+
+# --- Tab 3: negara, kota, perusahaan ---
 with tab3:
-    st.subheader("Cuplikan Data Terstruktur")
-    st.dataframe(df_terfilter.head(100).to_pandas(), use_container_width=True)
+    neg = get_negara(top_n, filters)
+    c1, c2 = st.columns(2)
+
+    with c1:
+        if neg.height:
+            st.plotly_chart(
+                px.choropleth(
+                    neg.to_pandas(), locations="negara", locationmode="country names",
+                    color="total_lowongan", title=f"Top {top_n} Negara",
+                    color_continuous_scale="Blues",
+                ),
+                width="stretch",
+            )
+        else:
+            st.warning("Tidak ada data negara.")
+
+    with c2:
+        per = get_perusahaan(top_n, filters)
+        if per.height:
+            st.plotly_chart(
+                px.bar(
+                    per.sort("total_lowongan").to_pandas(),
+                    x="total_lowongan", y="company", orientation="h",
+                    title=f"Top {top_n} Perusahaan Perekrut", template="plotly_white",
+                ),
+                width="stretch",
+            )
+
+    kota = get_kota(top_n, filters)
+    if kota.height:
+        kota_pdf = kota.sort("total_lowongan").to_pandas()
+        kota_pdf["label"] = kota_pdf["kota"] + ", " + kota_pdf["negara"]
+        st.plotly_chart(
+            px.bar(
+                kota_pdf, x="total_lowongan", y="label", orientation="h",
+                title=f"Top {top_n} Kota", template="plotly_white",
+            ),
+            width="stretch",
+        )
+
+# --- Tab 4: tabel detail + download ---
+with tab4:
+    st.subheader("Cuplikan Lowongan Terfilter")
+    batas = st.select_slider("Jumlah baris ditampilkan", [100, 500, 1000, 5000], value=1000)
+    detail = get_detail(batas, filters)
+    st.caption(f"Menampilkan {detail.height:,} dari {total:,} lowongan terfilter (diurutkan dari terbaru).")
+    st.dataframe(detail.to_pandas(), width="stretch")
+    st.download_button(
+        "⬇️ Unduh CSV (hasil filter)",
+        detail.write_csv(),
+        file_name=f"lowongan_terfilter_{dt.date.today():%Y%m%d}.csv",
+        mime="text/csv",
+    )
