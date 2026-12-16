@@ -79,8 +79,8 @@ def get_detail(limit: int, f: dict) -> pl.DataFrame:
 # ---------------------------------------------------------------------------
 try:
     opsi = get_opsi()
-except FileNotFoundError as e:
-    st.error(f"{e}\n\nIkuti petunjuk di `data/README.md` dan jalankan pipeline konversi ke Parquet.")
+except (FileNotFoundError, duckdb.Error) as e:
+    st.error(f"Data tidak bisa dibaca: {e}\n\nPastikan Parquet ada di data/processed/ (lokal) atau di HuggingFace Datasets.")
     st.stop()
 
 st.sidebar.header("🔍 Filter Analisis")
@@ -155,10 +155,14 @@ with tab1:
 
     if tren.height == 0:
         st.warning("Tidak ada data tren untuk filter ini.")
-    elif tren.height < ma_window:
-        st.warning("Rentang tanggal terlalu pendek untuk window moving average ini.")
+    elif tren.height < 2:
+        st.info("Filter ini hanya mencakup 1 hari, jadi tren tidak bisa digambarkan. Perluas rentang tanggal.")
     else:
-        t = queries.hitung_moving_average_polars(tren, "total_lowongan", ma_window)
+        # window disesuaikan kalau data hanya mencakup sedikit hari
+        window = min(ma_window, tren.height)
+        if window < ma_window:
+            st.caption(f"Data hanya mencakup {tren.height} hari, jadi window moving average disesuaikan menjadi {window}.")
+        t = queries.hitung_moving_average_polars(tren, "total_lowongan", window)
         t = queries.deteksi_anomali_iqr_polars(t, "total_lowongan")
         pdf = t.to_pandas()
 
@@ -168,8 +172,8 @@ with tab1:
             name="Harian", line=dict(color="#93c5fd", width=1),
         ))
         fig.add_trace(go.Scatter(
-            x=pdf["periode"], y=pdf[f"ma_{ma_window}"], mode="lines",
-            name=f"MA-{ma_window}", line=dict(color="#1d4ed8", width=2.5),
+            x=pdf["periode"], y=pdf[f"ma_{window}"], mode="lines",
+            name=f"MA-{window}", line=dict(color="#1d4ed8", width=2.5),
         ))
         out = pdf[pdf["is_outlier"]]
         fig.add_trace(go.Scatter(
@@ -184,6 +188,22 @@ with tab1:
         )
         st.plotly_chart(fig, width="stretch")
         st.caption(f"{int(t['is_outlier'].sum())} hari terdeteksi sebagai pencilan (metode IQR).")
+
+        puncak = pdf.loc[pdf["total_lowongan"].idxmax()]
+        st.markdown("#### 💡 Insight")
+        st.markdown(
+            f"- **Tren:** puncak lowongan terjadi pada {puncak['periode']:%d %b %Y} "
+            f"({int(puncak['total_lowongan']):,} lowongan), dengan rata-rata harian "
+            f"{pdf['total_lowongan'].mean():,.0f} lowongan."
+        )
+        n_anomali = int(t["is_outlier"].sum())
+        if n_anomali:
+            st.markdown(
+                f"- **Anomali:** {n_anomali} dari {t.height} hari berada di luar rentang normal "
+                "(metode IQR), menandakan lonjakan atau penurunan tidak biasa."
+            )
+        else:
+            st.markdown(f"- **Anomali:** tidak ada dari {t.height} hari yang menyimpang dari pola normal (metode IQR).")
 
 # --- Tab 2: skill, job_type, job_level ---
 with tab2:
@@ -224,6 +244,23 @@ with tab2:
             ).update_traces(texttemplate="%{text}%"),
             width="stretch",
         )
+
+    st.markdown("#### 💡 Insight")
+    if sk.height:
+        daftar = ", ".join(
+            f"**{r['skill']}** ({r['total_lowongan'] / total:.1%})"
+            for r in sk.head(3).iter_rows(named=True)
+        )
+        st.markdown(f"- **Skill:** tiga skill paling dibutuhkan adalah {daftar} dari lowongan terfilter.")
+    if job_type_df.height:
+        jt = job_type_df.row(0, named=True)
+        st.markdown(
+            f"- **Tipe kerja:** {jt['job_type']} paling dominan ({jt['persentase']:.1f}%), "
+            f"sedangkan Remote + Hybrid mencapai {remote_hybrid:.1f}%."
+        )
+    if lvl.height:
+        lv = lvl.row(0, named=True)
+        st.markdown(f"- **Level jabatan:** {lv['job_level']} paling banyak dicari ({lv['persentase']:.1f}%).")
 
 # --- Tab 3: negara, kota, perusahaan ---
 with tab3:
@@ -266,6 +303,23 @@ with tab3:
             ),
             width="stretch",
         )
+
+    st.markdown("#### 💡 Insight")
+    if neg.height:
+        n1 = neg.row(0, named=True)
+        st.markdown(
+            f"- **Negara:** {n1['negara']} memimpin dengan {n1['total_lowongan']:,} lowongan "
+            f"({n1['persentase']:.1f}%); tiga negara teratas menyumbang {neg.head(3)['persentase'].sum():.1f}%."
+        )
+    if per.height:
+        p1 = per.sort("total_lowongan", descending=True).row(0, named=True)
+        st.markdown(
+            f"- **Perusahaan:** {p1['company']} paling banyak membuka lowongan "
+            f"({p1['total_lowongan']:,} lowongan, {p1['total_lowongan'] / total:.1%} dari terfilter)."
+        )
+    if kota.height:
+        k1 = kota.row(0, named=True)
+        st.markdown(f"- **Kota:** {k1['kota']}, {k1['negara']} adalah kota dengan lowongan terbanyak ({k1['total_lowongan']:,}).")
 
 # --- Tab 4: tabel detail + download ---
 with tab4:
