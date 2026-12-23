@@ -4,10 +4,22 @@ import duckdb
 import polars as pl
 
 
-# menentukan lokasi file parquet
+
+# lokasi parquet lokal
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 POSTINGS_PATH = PROJECT_ROOT / "data" / "processed" / "linkedin_job_postings.parquet"
 SKILLS_PATH = PROJECT_ROOT / "data" / "processed" / "job_skills.parquet"
+
+# lokasi dataset di hugging face
+HF_POSTINGS_PATH = (
+    "hf://datasets/pwrpff/linkedin-jobs-skills-2024/"
+    "linkedin_job_postings.parquet"
+)
+HF_SKILLS_PATH = (
+    "hf://datasets/pwrpff/linkedin-jobs-skills-2024/"
+    "job_skills.parquet"
+)
+
 
 
 # ---------------------------------------------------------------------------
@@ -38,16 +50,23 @@ def _execute_to_polars(
 
 
 def _register_parquet(con: duckdb.DuckDBPyConnection) -> None:
-    """Mendaftarkan file Parquet sebagai view di DuckDB."""
+    """Mendaftarkan Parquet lokal atau Hugging Face sebagai view DuckDB."""
 
-    if not POSTINGS_PATH.exists():
-        raise FileNotFoundError(f"File tidak ditemukan: {POSTINGS_PATH}")
+    # gunakan lokal jika kedua file tersedia
+    if POSTINGS_PATH.is_file() and SKILLS_PATH.is_file():
+        postings_path = POSTINGS_PATH.as_posix().replace("'", "''")
+        skills_path = SKILLS_PATH.as_posix().replace("'", "''")
 
-    if not SKILLS_PATH.exists():
-        raise FileNotFoundError(f"File tidak ditemukan: {SKILLS_PATH}")
+    # jika tidak, gunakan dataset Hugging Face
+    else:
+        try:
+            con.execute("LOAD httpfs")
+        except duckdb.Error:
+            con.execute("INSTALL httpfs")
+            con.execute("LOAD httpfs")
 
-    postings_path = POSTINGS_PATH.as_posix().replace("'", "''")
-    skills_path = SKILLS_PATH.as_posix().replace("'", "''")
+        postings_path = HF_POSTINGS_PATH
+        skills_path = HF_SKILLS_PATH
 
     con.execute(f"""
         CREATE OR REPLACE VIEW postings AS
@@ -58,6 +77,7 @@ def _register_parquet(con: duckdb.DuckDBPyConnection) -> None:
         CREATE OR REPLACE VIEW skills AS
         SELECT * FROM read_parquet('{skills_path}')
     """)
+
 
 
 def _title_col(con: duckdb.DuckDBPyConnection) -> str:
