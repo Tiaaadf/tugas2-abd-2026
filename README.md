@@ -1,4 +1,4 @@
-# Tugas 2: Data Product — Dashboard Analitik Interaktif
+﻿# Tugas 2: Data Product — Dashboard Analitik Interaktif
 
 Template repositori tim untuk **Tugas 2** mata kuliah **Analisis Big Data** (S1 Teknik Informatika / Sistem Informasi).
 
@@ -93,9 +93,9 @@ Kelompok 2 orang: salah satu anggota merangkap **Repo & Deploy Maintainer**.
 
 ## Tautan Produk Data
 
-- **Live Dashboard (Streamlit Community Cloud):** `https://[nama-app].streamlit.app`
-- **Dataset Olahan (HuggingFace Datasets):** `https://huggingface.co/datasets/[username_hf]/[nama_dataset]`
-- **Video Demo (3–5 Menit):** `https://youtu.be/[video_id]` atau Google Drive Link
+- **Live Dashboard (Streamlit Community Cloud):** https://tugas2-abd-2026-linkedin-jobs-powerpuff.streamlit.app/
+- **Dataset Olahan (HuggingFace Datasets):** https://huggingface.co/datasets/pwrpff/linkedin-jobs-skills-2024
+- **Video Presentasi (3–4 Menit):** `https://youtu.be/[video_id]` atau Google Drive Link
 
 ---
 
@@ -168,9 +168,9 @@ Tuliskan minimal 5 temuan yang didukung data dari dashboard (satu butir per temu
 
 ## Etika Data dan UU PDP
 
-Jelaskan apakah dataset memuat data pribadi (UU No. 27 Tahun 2022 tentang Pelindungan Data Pribadi), risiko yang mungkin muncul dari dashboard, dan cara tim melindunginya (misalnya anonimisasi, agregasi per wilayah, tidak menampilkan baris individu).
 
-[Isi pembahasan etika data]
+
+Dataset 1.3M LinkedIn Jobs and Skills (2024) bersumber dari iklan lowongan kerja publik (Open Data Commons License) dan tidak memuat data pribadi pencari kerja maupun individu sesuai UU No. 27 Tahun 2022 (UU PDP). Risiko yang diantisipasi adalah potensi paparan kontak HR pada teks deskripsi bebas (job_summary.csv) serta bias representasi data Januari 2024. Mitigasi tim: (1) minimisasi data dengan tidak memuat job_summary.csv ke dashboard, (2) penyajian seluruh grafik dalam bentuk agregat statistik via DuckDB, (3) pembatasan tabel detail pada metadata publik maksimal 1.000 baris tanpa data pribadi, serta (4) tidak menyimpan token/kredensial maupun data mentah di repositori GitHub.
 
 ---
 
@@ -243,7 +243,7 @@ Kelompok 2 orang: anggota yang merangkap Maintainer dinilai dengan rata-rata rub
 ## Pernyataan Penggunaan AI (AI Disclosure Statement)
 
 Wajib diisi oleh seluruh kelompok:
-- **Apakah menggunakan AI (ChatGPT / Claude / GitHub Copilot / LLM lain)?** [Ya / Tidak]
-- **Jika Ya, sebutkan alat yang digunakan:** [Sebutkan alat]
-- **Komponen mana yang dibantu AI:** [Misal: saran kueri SQL window function, perbaikan CSS layout]
+- **Apakah menggunakan AI (ChatGPT / Claude / GitHub Copilot / LLM lain)?** Ya
+- **Jika Ya, sebutkan alat yang digunakan:** Claude AI dan Antigravity (Gemini)
+- **Komponen mana yang dibantu AI:** Penyusunan dokumen arsitektur, panduan pipeline Polars ke Parquet, referensi kueri DuckDB dan unit test, saran visualisasi Streamlit/Plotly, serta panduan Git, PR, dan deployment.
 - **Komitmen Tim:** Seluruh anggota tim memahami sepenuhnya kode yang diserahkan dan bertanggung jawab penuh atas integritas serta fungsionalitas aplikasi saat evaluasi/presentasi.
