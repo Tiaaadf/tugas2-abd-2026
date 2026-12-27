@@ -1,4 +1,5 @@
 import datetime as dt
+from pathlib import Path
 
 import duckdb
 import plotly.express as px
@@ -75,6 +76,44 @@ def get_detail(limit: int, f: dict) -> pl.DataFrame:
 
 
 # ---------------------------------------------------------------------------
+# Hasil model (dilatih offline oleh scripts/train_model.py; dashboard hanya membaca)
+# ---------------------------------------------------------------------------
+HF_DATASET = "jelitaaufa/linkedin-jobs-skills"
+_LOKAL = Path(__file__).resolve().parent / "data" / "processed"
+_FILE_MODEL = {
+    "ringkasan": "model_ringkasan.parquet",
+    "per_kelas": "model_per_kelas.parquet",
+    "confusion": "model_confusion.parquet",
+    "fitur": "model_fitur.parquet",
+}
+
+
+def _sumber_hasil(nama: str) -> str:
+    lokal = _LOKAL / nama
+    return lokal.as_posix() if lokal.exists() else f"hf://datasets/{HF_DATASET}/{nama}"
+
+
+@st.cache_data(show_spinner="Memuat hasil model...")
+def get_hasil_model() -> dict:
+    con = duckdb.connect()
+    hasil = {}
+    for kunci, nama in _FILE_MODEL.items():
+        path = _sumber_hasil(nama).replace("'", "''")
+        hasil[kunci] = con.sql(f"SELECT * FROM read_parquet('{path}')").pl()
+    return hasil
+
+
+def _angka(ring: pl.DataFrame, kunci: str, default: float = 0.0) -> float:
+    r = ring.filter(pl.col("kunci") == kunci)
+    return r["nilai_num"][0] if r.height and r["nilai_num"][0] is not None else default
+
+
+def _teks(ring: pl.DataFrame, kunci: str, default: str = "-") -> str:
+    r = ring.filter(pl.col("kunci") == kunci)
+    return r["nilai_teks"][0] if r.height and r["nilai_teks"][0] is not None else default
+
+
+# ---------------------------------------------------------------------------
 # Sidebar
 # ---------------------------------------------------------------------------
 try:
@@ -144,8 +183,8 @@ k4.metric("Skill Paling Dicari", top_skill)
 # ---------------------------------------------------------------------------
 # Tabs
 # ---------------------------------------------------------------------------
-tab1, tab2, tab3, tab4 = st.tabs(
-    ["📈 Tren Temporal", "🧠 Skill & Jabatan", "🌍 Wilayah & Perusahaan", "📋 Tabel Data"]
+tab1, tab2, tab3, tab4, tab5 = st.tabs(
+    ["📈 Tren Temporal", "🧠 Skill & Jabatan", "🌍 Wilayah & Perusahaan", "📋 Tabel Data", "🤖 Analitik & Model"]
 )
 
 # --- Tab 1: tren harian + moving average + anomali ---
@@ -334,3 +373,141 @@ with tab4:
         file_name=f"lowongan_terfilter_{dt.date.today():%Y%m%d}.csv",
         mime="text/csv",
     )
+
+# --- Tab 5: analitik lanjutan & evaluasi model ---
+with tab5:
+    st.subheader("Analitik Lanjutan: Klasifikasi Level Jabatan")
+    try:
+        hasil = get_hasil_model()
+    except (duckdb.Error, FileNotFoundError, OSError):
+        hasil = None
+
+    if hasil is None:
+        st.info(
+            "Hasil model belum tersedia. Jalankan `python scripts/train_model.py`, lalu unggah "
+            "`model_*.parquet` ke dataset HuggingFace (atau biarkan di `data/processed/` untuk lokal)."
+        )
+    else:
+        ring, per, cm, fit = hasil["ringkasan"], hasil["per_kelas"], hasil["confusion"], hasil["fitur"]
+        acc, base = _angka(ring, "accuracy"), _angka(ring, "baseline_accuracy")
+        f1m = _angka(ring, "f1_macro")
+        # F1 macro baseline "selalu tebak kelas terbanyak": F1 kelas mayoritas = 2p/(1+p), kelas lain 0
+        base_f1 = (2 * base / (1 + base)) / max(per.height, 1)
+
+        st.caption(
+            f"Model: {_teks(ring, 'model')} · Target: `{_teks(ring, 'target')}` · Fitur: {_teks(ring, 'fitur')} · "
+            f"Data: {int(_angka(ring, 'n_train')):,} latih / {int(_angka(ring, 'n_test')):,} uji (sampel acak). "
+            "Model dilatih offline, jadi filter di sidebar tidak memengaruhi tab ini."
+        )
+
+        m1, m2, m3, m4 = st.columns(4)
+        m1.metric(
+            "Accuracy", f"{acc:.1%}", delta=f"{(acc - base) * 100:+.1f} poin vs baseline", delta_color="off",
+            help=f"Baseline = selalu menebak kelas terbanyak ({base:.1%}). Pada data tidak seimbang, "
+                 "accuracy bisa di bawah baseline walaupun model mengenali kelas minoritas dengan lebih baik.",
+        )
+        m2.metric(
+            "F1 (macro)", f"{f1m:.3f}", delta=f"{f1m - base_f1:+.3f} vs baseline",
+            help="Rata-rata F1 antar kelas, adil untuk kelas yang tidak seimbang. "
+                 f"Baseline (selalu menebak kelas terbanyak) = {base_f1:.3f}.",
+        )
+        m3.metric("Precision (macro)", f"{_angka(ring, 'precision_macro'):.3f}")
+        m4.metric("Recall (macro)", f"{_angka(ring, 'recall_macro'):.3f}")
+
+        # ---- confusion matrix ----
+        kelas = sorted(set(cm["aktual"].to_list()) | set(cm["prediksi"].to_list()))
+        hitung = {(r["aktual"], r["prediksi"]): r["jumlah"] for r in cm.iter_rows(named=True)}
+        z = [[hitung.get((a, p), 0) for p in kelas] for a in kelas]
+
+        c1, c2 = st.columns(2)
+        with c1:
+            mode = st.radio("Tampilan confusion matrix", ["Jumlah", "Persen per kelas aktual"], horizontal=True)
+            if mode.startswith("Persen"):
+                z_plot = [[v / max(sum(baris), 1) * 100 for v in baris] for baris in z]
+                fmt = ".1f"
+            else:
+                z_plot, fmt = z, True
+            fig_cm = px.imshow(
+                z_plot, x=kelas, y=kelas, text_auto=fmt, aspect="auto",
+                color_continuous_scale="Blues", labels=dict(x="Prediksi", y="Aktual", color="Nilai"),
+                title="Confusion Matrix (data uji)",
+            )
+            st.plotly_chart(fig_cm, width="stretch")
+
+        with c2:
+            st.markdown("&nbsp;", unsafe_allow_html=True)
+            per_long = per.to_pandas().melt(
+                id_vars="kelas", value_vars=["precision", "recall", "f1"], var_name="metrik", value_name="nilai"
+            )
+            fig_per = px.bar(
+                per_long, x="kelas", y="nilai", color="metrik", barmode="group",
+                title="Precision, Recall, dan F1 per Kelas", template="plotly_white",
+            )
+            fig_per.update_yaxes(range=[0, 1])
+            st.plotly_chart(fig_per, width="stretch")
+
+        # ---- feature importance ----
+        kelas_pilih = st.selectbox("Lihat fitur paling berpengaruh untuk kelas", kelas, key="kelas_fitur")
+        top = fit.filter(pl.col("kelas") == kelas_pilih).sort("bobot", descending=True).head(15)
+        st.plotly_chart(
+            px.bar(
+                top.sort("bobot").to_pandas(), x="bobot", y="fitur", orientation="h", color="jenis",
+                title=f"Fitur Paling Berpengaruh untuk Kelas '{kelas_pilih}' (bobot koefisien)",
+                template="plotly_white",
+            ),
+            width="stretch",
+        )
+
+        # ---- narasi insight model ----
+        st.markdown("#### 💡 Insight Model")
+        selisih = (acc - base) * 100
+        seimbang = "balanced" in _teks(ring, "model")
+        if acc >= base:
+            st.markdown(
+                f"- **Accuracy:** {acc:.1%} ({selisih:+.1f} poin dari baseline {base:.1%}, "
+                "yaitu selalu menebak kelas terbanyak)."
+            )
+        else:
+            alasan = (
+                " Model memakai class_weight=balanced agar kelas minoritas lebih terdeteksi, "
+                "yang wajar menurunkan accuracy."
+                if seimbang else ""
+            )
+            st.markdown(
+                f"- **Accuracy:** {acc:.1%}, {abs(selisih):.1f} poin di bawah baseline {base:.1%} "
+                f"(selalu menebak kelas terbanyak). Pada data yang tidak seimbang, accuracy kurang adil "
+                f"sebagai ukuran.{alasan}"
+            )
+        gap = f1m - base_f1
+        if gap >= 0.05:
+            makna_f1 = "model benar-benar belajar membedakan kelas, bukan sekadar menebak kelas terbanyak"
+        else:
+            makna_f1 = "hampir tidak lebih baik dari menebak kelas terbanyak, jadi fitur yang dipakai belum banyak membantu"
+        st.markdown(
+            f"- **F1 macro:** {f1m:.3f} dibanding {base_f1:.3f} untuk baseline ({gap:+.3f}); {makna_f1}."
+        )
+        if per.height:
+            terbaik = per.sort("f1", descending=True).row(0, named=True)
+            terlemah = per.sort("f1").row(0, named=True)
+            st.markdown(
+                f"- **Per kelas:** kelas **{terbaik['kelas']}** paling mudah dikenali (F1 {terbaik['f1']:.3f}), "
+                f"sedangkan **{terlemah['kelas']}** paling sulit (F1 {terlemah['f1']:.3f}, "
+                f"{int(terlemah['support']):,} data uji)."
+            )
+        salah = [
+            (a, p, hitung.get((a, p), 0)) for a in kelas for p in kelas if a != p and hitung.get((a, p), 0) > 0
+        ]
+        if salah:
+            a, p, n = max(salah, key=lambda x: x[2])
+            total_a = max(sum(hitung.get((a, q), 0) for q in kelas), 1)
+            st.markdown(
+                f"- **Kesalahan terbanyak:** lowongan level **{a}** diprediksi sebagai **{p}** "
+                f"sebanyak {n:,} kali ({n / total_a:.1%} dari kelas {a})."
+            )
+        if top.height:
+            tiga = ", ".join(f"`{f}`" for f in top.head(3)["fitur"].to_list())
+            st.markdown(f"- **Faktor pembeda:** untuk kelas **{kelas_pilih}**, tiga fitur paling berpengaruh adalah {tiga}.")
+        st.markdown(
+            "- **Catatan:** hasil diukur pada data uji terpisah dan menunjukkan asosiasi antara kata, skill, "
+            "dan level jabatan, bukan hubungan sebab-akibat."
+        )
