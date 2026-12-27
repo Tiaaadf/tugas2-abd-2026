@@ -94,7 +94,7 @@ Kelompok 2 orang: salah satu anggota merangkap **Repo & Deploy Maintainer**.
 ## Tautan Produk Data
 
 - **Live Dashboard (Streamlit Community Cloud):** https://tugas2-abd-2026-linkedin-jobs-powerpuff.streamlit.app/
-- **Dataset Olahan (HuggingFace Datasets):** https://huggingface.co/datasets/pwrpff/linkedin-jobs-skills-2024
+- **Dataset Olahan (HuggingFace Datasets):** https://huggingface.co/datasets/jelitaaufa/linkedin-jobs-skills
 - **Video Presentasi (3–4 Menit):** https://drive.google.com/drive/folders/1YEChVcAcwQbr8iymvZsTgeuxdzmVjN9j
 
 ---

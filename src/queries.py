@@ -1,4 +1,4 @@
-from pathlib import Path
+﻿from pathlib import Path
 
 import duckdb
 import polars as pl
@@ -12,11 +12,11 @@ SKILLS_PATH = PROJECT_ROOT / "data" / "processed" / "job_skills.parquet"
 
 # lokasi dataset di hugging face
 HF_POSTINGS_PATH = (
-    "hf://datasets/pwrpff/linkedin-jobs-skills-2024/"
+    "hf://datasets/jelitaaufa/linkedin-jobs-skills/"
     "linkedin_job_postings.parquet"
 )
 HF_SKILLS_PATH = (
-    "hf://datasets/pwrpff/linkedin-jobs-skills-2024/"
+    "hf://datasets/jelitaaufa/linkedin-jobs-skills/"
     "job_skills.parquet"
 )
 
