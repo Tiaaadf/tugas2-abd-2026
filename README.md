@@ -95,7 +95,7 @@ Kelompok 2 orang: salah satu anggota merangkap **Repo & Deploy Maintainer**.
 
 - **Live Dashboard (Streamlit Community Cloud):** https://tugas2-abd-2026-linkedin-jobs-powerpuff.streamlit.app/
 - **Dataset Olahan (HuggingFace Datasets):** https://huggingface.co/datasets/pwrpff/linkedin-jobs-skills-2024
-- **Video Presentasi (3–4 Menit):** `https://youtu.be/[video_id]` atau Google Drive Link
+- **Video Presentasi (3–4 Menit):** https://drive.google.com/drive/folders/1YEChVcAcwQbr8iymvZsTgeuxdzmVjN9j
 
 ---
 
@@ -160,9 +160,13 @@ Streamlit Community Cloud **tidak memakai Docker**: environment dibangun dari `r
 
 ## Insight Utama
 
-Tuliskan minimal 5 temuan yang didukung data dari dashboard (satu butir per temuan, sebutkan angka/grafiknya).
 
-1. [Isi insight 1]
+
+1. **Skala dan konsentrasi pasar kerja (Kartu KPI & Tab Tren Temporal):** Dataset mencakup **1.348.454 lowongan kerja** dari **90.606 perusahaan unik** pada periode **12–17 Januari 2024** (6 hari), menunjukkan dinamika rekrutmen harian yang dipantau melalui garis moving average dan deteksi pencilan IQR.
+2. **Dominasi sistem kerja Onsite (Kartu KPI & Donut Chart Tipe Kerja):** Proporsi pekerjaan **Remote + Hybrid hanya 0,8%**, sedangkan mayoritas besar lowongan masih menerapkan sistem kerja **Onsite**, menandakan fleksibilitas kerja jarak jauh masih terbatas pada peran tertentu.
+3. **Dominasi soft skill lintas industri (Bar Chart Top Skill):** **Communication** menjadi skill nomor satu paling banyak diminta pada seluruh lowongan terfilter, menegaskan pentingnya kombinasi soft skill dan hard skill untuk menekan skill gap.
+4. **Konsentrasi geografis dan perusahaan perekrut (Peta Choropleth & Bar Chart Wilayah/Perusahaan):** Lowongan kerja terkonsentrasi kuat pada negara berbahasa Inggris teratas (dipimpin United States) serta beberapa perusahaan perekrut utama sebagaimana terlihat pada Tab Wilayah & Perusahaan.
+5. **Prediksi level jabatan dari judul pekerjaan (Tab Model Prediksi — TF-IDF + Logistic Regression):** Model klasifikasi job_level (split 80/20, class_weight balanced) mampu memetakan tingkat senioritas jabatan secara efisien dari teks judul pekerjaan dan berjalan ringan di bawah batas 1 GB RAM Streamlit Community Cloud.
 
 ---
 
