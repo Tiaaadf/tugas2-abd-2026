@@ -1,4 +1,4 @@
-# Panduan Dataset — Tugas 2 (Data Product)
+﻿# Panduan Dataset — Tugas 2 (Data Product)
 
 Folder ini digunakan untuk menyimpan dataset yang dipakai dalam dashboard analitik.
 
@@ -16,7 +16,7 @@ Folder ini digunakan untuk menyimpan dataset yang dipakai dalam dashboard analit
 - **Jumlah Baris Data Lowongan:** 1.348.454 baris
 - **Format File Mentah:** CSV
 - **Format File Hasil Preprocessing:** Parquet
-- **Dataset Hugging Face:** https://huggingface.co/datasets/pwrpff/linkedin-jobs-skills-2024
+- **Dataset Hugging Face:** https://huggingface.co/datasets/jelitaaufa/linkedin-jobs-skills
 
 ---
 
@@ -83,7 +83,7 @@ Keterangan:
 
 Dataset hasil preprocessing telah dipublikasikan pada Hugging Face Datasets milik kelompok Powerpuff:
 
-https://huggingface.co/datasets/pwrpff/linkedin-jobs-skills-2024
+https://huggingface.co/datasets/jelitaaufa/linkedin-jobs-skills
 
 Dataset menyediakan dua file Parquet:
 
