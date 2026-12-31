@@ -345,9 +345,7 @@ def query_top_skills(
             {where}
         ),
         skill_individual AS (
-            SELECT DISTINCT
-                s.job_link AS job_link,
-                TRIM(UNNEST(STRING_SPLIT(s.job_skills, ','))) AS skill
+            SELECT UNNEST(list_distinct(list_transform(STRING_SPLIT(s.job_skills, ','), x -> TRIM(x)))) AS skill
             FROM skills s
             JOIN base b ON s.job_link = b.job_link
         )
